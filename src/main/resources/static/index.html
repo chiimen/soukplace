@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SoukPlace — Marché artisanal</title>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="market.js?v=starter-check"></script>
+</head>
+<body>
+    <header>
+        <nav aria-label="Navigation principale">
+            <a class="brand" href="./">
+                <span aria-hidden="true">✳</span> SoukPlace
+            </a>
+            <a href="#plan">Plan du marché</a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero" aria-labelledby="market-title">
+            <div>
+                <p class="eyebrow">Marché artisanal</p>
+                <h1 id="market-title">Au cœur<br>du savoir-faire.</h1>
+                <p>Découvrez l’édition du marché et explorez les emplacements réservés aux artisans.</p>
+                <a class="button" href="#plan">
+                    Explorer les stands <span aria-hidden="true">↘</span>
+                </a>
+            </div>
+
+            <aside aria-label="Calendrier du marché">
+                <span id="status" role="status">Chargement…</span>
+                <dl>
+                    <dt>Dates du marché</dt>
+                    <dd id="dates">—</dd>
+                    <dt>Date limite de candidature</dt>
+                    <dd id="deadline">—</dd>
+                </dl>
+                <small>Heure de Tunis</small>
+            </aside>
+        </section>
+
+        <section id="plan" aria-labelledby="plan-title">
+            <p class="eyebrow">Emplacements</p>
+            <h2 id="plan-title">Plan du marché</h2>
+
+            <div class="controls">
+                <label for="area">
+                    Surface minimale
+                    <select id="area">
+                        <option value="0">Toutes les surfaces</option>
+                        <option value="3">3 m²</option>
+                        <option value="4">4 m²</option>
+                        <option value="5">5 m²</option>
+                        <option value="6">6 m²</option>
+                    </select>
+                </label>
+
+                <label>
+                    <input type="checkbox" id="electricity">
+                    Prise électrique
+                </label>
+            </div>
+
+            <p id="summary" role="status"></p>
+            <div id="stands" class="stands"></div>
+        </section>
+    </main>
+
+    <footer>SoukPlace · Marché artisanal</footer>
+</body>
+</html>
