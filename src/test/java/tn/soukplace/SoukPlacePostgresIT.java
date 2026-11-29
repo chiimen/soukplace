@@ -1,6 +1,13 @@
 package tn.soukplace;
 
+import java.nio.ByteBuffer;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Locale;
 import java.util.UUID;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,17 +15,27 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.csrf.DefaultCsrfToken;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SoukPlacePostgresIT {
     private static final PostgreSQLContainer<?> POSTGRES =
         new PostgreSQLContainer<>("postgres:17");
+    private static final String MFA_TEST_EMAIL = "admin-it@example.test";
 
     static {
         POSTGRES.start();
@@ -31,6 +48,10 @@ class SoukPlacePostgresIT {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.mail.host", () -> "127.0.0.1");
         registry.add("SOUKPLACE_PUBLIC_BASE_URL", () -> "http://127.0.0.1");
+        registry.add("SOUKPLACE_MFA_KEY",
+            () -> Base64.getEncoder().encodeToString(new byte[32]));
+        registry.add("SOUKPLACE_MFA_BOOTSTRAP_EMAIL", () -> MFA_TEST_EMAIL);
+        registry.add("SOUKPLACE_MFA_BOOTSTRAP_SECRET", () -> "A".repeat(32));
     }
 
     @Autowired
@@ -39,12 +60,16 @@ class SoukPlacePostgresIT {
     @Autowired
     private JdbcTemplate database;
 
+    @Autowired
+    private AdminMfaController adminMfa;
+
     @Test
     void publicApiReturnsTheTwelveStandsSeededByFlyway() {
         var response = http.getForEntity("/api/stands", StandView[].class);
 
         assertEquals(200, response.getStatusCode().value());
-        StandView[] stands = assertNotNullBody(response.getBody());
+        StandView[] stands = response.getBody();
+        assertNotNull(stands);
         assertEquals(12, stands.length);
     }
 
@@ -80,6 +105,50 @@ class SoukPlacePostgresIT {
         assertThrows(DuplicateKeyException.class, () -> database.update(assign, second));
     }
 
+    @Test
+    @Transactional
+    void rejectsInvalidTotpThenAcceptsValidCode() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        database.update("""
+            INSERT INTO user_account (id, email, password_hash, email_verified_at, role)
+            VALUES (?, ?, 'fixture-unused', now(), 'ADMIN')
+            """, adminId, MFA_TEST_EMAIL);
+
+        var authentication =
+            new UsernamePasswordAuthenticationToken(MFA_TEST_EMAIL, null);
+        var csrf = new DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "fixture-token");
+        var request = new MockHttpServletRequest();
+        request.getSession(true);
+
+        try {
+            var rejected = adminMfa.verify(
+                "invalid", csrf, authentication, request, new MockHttpServletResponse());
+
+            assertEquals(400, rejected.getStatusCode().value());
+            assertEquals(Integer.valueOf(1), database.queryForObject("""
+                SELECT failed_attempts FROM admin_totp WHERE user_id = ?
+                """, Integer.class, adminId));
+
+            var accepted = adminMfa.verify(
+                currentFixtureTotp(), csrf, authentication, request,
+                new MockHttpServletResponse());
+
+            assertEquals(303, accepted.getStatusCode().value());
+            assertEquals("/admin", accepted.getHeaders().getFirst("Location"));
+            assertEquals(Boolean.TRUE, database.queryForObject("""
+                SELECT verified_at IS NOT NULL AND failed_attempts = 0
+                FROM admin_totp WHERE user_id = ?
+                """, Boolean.class, adminId));
+
+            var elevated = SecurityContextHolder.getContext().getAuthentication();
+            assertNotNull(elevated);
+            assertTrue(elevated.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority())));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
     private UUID createApplicant() {
         UUID id = UUID.randomUUID();
         database.update("""
@@ -100,9 +169,14 @@ class SoukPlacePostgresIT {
         return id;
     }
 
-    private static StandView[] assertNotNullBody(StandView[] body) {
-        assertNotNull(body);
-        return body;
+    private static String currentFixtureTotp() throws Exception {
+        long step = Instant.now().getEpochSecond() / 30;
+        Mac mac = Mac.getInstance("HmacSHA1");
+        mac.init(new SecretKeySpec(new byte[20], "HmacSHA1"));
+        byte[] hash = mac.doFinal(ByteBuffer.allocate(8).putLong(step).array());
+        int offset = hash[hash.length - 1] & 0x0f;
+        int value = ByteBuffer.wrap(hash, offset, 4).getInt() & 0x7fffffff;
+        return String.format(Locale.ROOT, "%06d", value % 1_000_000);
     }
 
     record StandView(String code, int area, boolean electricity) {}
