@@ -115,6 +115,8 @@ class AdminMfaController {
     ResponseEntity<String> admin(CsrfToken csrf) {
         return page(HttpStatus.OK, "Administration", """
             <p>Connexion administrateur confirm&eacute;e par le code de s&eacute;curit&eacute;.</p>
+            <p><a class="button" href="/admin/candidatures">G&eacute;rer les candidatures</a></p>
+            <p><a class="button" href="/admin/calendrier">Modifier le calendrier</a></p>
             <form method="post" action="/logout">
                 %s
                 <button class="button" type="submit">Se d&eacute;connecter</button>
