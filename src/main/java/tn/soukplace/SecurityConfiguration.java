@@ -59,6 +59,7 @@ class SecurityConfiguration {
                 .requestMatchers(
                     "/", "/index.html", "/style.css", "/market.js",
                     "/api/market", "/api/stands", "/actuator/health",
+		    "/actuator/prometheus",
                     "/api/auth/register", "/api/auth/register/csrf",
                     "/inscription", "/activation", "/error",
                     "/mot-de-passe-oublie", "/reinitialiser-mot-de-passe"
