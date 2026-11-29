@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: soukplace
+  namespace: soukplace
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: soukplace
+  template:
+    metadata:
+      labels:
+        app: soukplace
+    spec:
+      containers:
+        - name: soukplace
+          image: imenchi/soukplace@sha256:4ab87b22908d89f9370bc583b1458fccae148f53a07ccf4852cd674a02a2a22f
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: soukplace-config
+          env:
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: soukplace-secret
+                  key: POSTGRES_PASSWORD
+            - name: SOUKPLACE_MFA_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: soukplace-secret
+                  key: SOUKPLACE_MFA_KEY
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 15
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 768Mi
