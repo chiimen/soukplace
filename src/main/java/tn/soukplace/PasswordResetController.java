@@ -62,6 +62,7 @@ class PasswordResetController {
         var accounts = database.query("""
             SELECT id FROM user_account
             WHERE email = ? AND email_verified_at IS NOT NULL
+              AND role = 'EXPOSANT'
             FOR UPDATE
             """, (row, index) -> row.getObject("id", UUID.class), normalized);
 
@@ -120,12 +121,14 @@ class PasswordResetController {
             SELECT u.id FROM user_account u
             JOIN password_reset_token t ON t.user_id = u.id
             WHERE t.token_hash = ? AND u.email_verified_at IS NOT NULL
+              AND u.role = 'EXPOSANT'
             FOR UPDATE OF u
             """, (row, index) -> row.getObject("id", UUID.class), tokenHash);
 
         if (accounts.isEmpty()) {
             return invalidLink();
         }
+
         UUID accountId = accounts.get(0);
         int consumed = database.update("""
             UPDATE password_reset_token
@@ -142,6 +145,7 @@ class PasswordResetController {
             SET password_hash = ?, session_version = session_version + 1
             WHERE id = ?
             """, passwords.encode(password), accountId);
+
         database.update("""
             UPDATE password_reset_token SET used_at = clock_timestamp()
             WHERE user_id = ? AND used_at IS NULL

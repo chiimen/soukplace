@@ -8,13 +8,16 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/soukplace
       SPRING_DATASOURCE_USERNAME: soukplace
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Créer le fichier .env}
+      SPRING_DATASOURCE_PASSWORD: "${POSTGRES_PASSWORD:?Créer le fichier .env}"
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: "1025"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_CONNECTIONTIMEOUT: "5000"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_TIMEOUT: "5000"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_WRITETIMEOUT: "5000"
       SOUKPLACE_PUBLIC_BASE_URL: "http://127.0.0.1:8090"
+      SOUKPLACE_MFA_KEY: "${SOUKPLACE_MFA_KEY:-}"
+      SOUKPLACE_MFA_BOOTSTRAP_EMAIL: "${SOUKPLACE_MFA_BOOTSTRAP_EMAIL:-}"
+      SOUKPLACE_MFA_BOOTSTRAP_SECRET: "${SOUKPLACE_MFA_BOOTSTRAP_SECRET:-}"
     depends_on:
       db:
         condition: service_healthy
@@ -24,7 +27,7 @@ services:
     environment:
       POSTGRES_DB: soukplace
       POSTGRES_USER: soukplace
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Créer le fichier .env}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Créer le fichier .env}"
     volumes:
       - database:/var/lib/postgresql/data
     healthcheck:
