@@ -1,9 +1,3 @@
-Set-Location "$env:USERPROFILE\Desktop\SoukPlace\soukplace"
-if ((git branch --show-current) -ne 'feature/ci-jenkins') {
-    throw "Place-toi sur feature/ci-jenkins avant de modifier Jenkinsfile."
-}
-
-@'
 pipeline {
     agent any
 
@@ -74,12 +68,6 @@ pipeline {
             steps {
                 archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
             }
-        }
-    }
-}
-'@ | Set-Content -Encoding Ascii -LiteralPath .\Jenkinsfile
-
-git diff -- Jenkinsfile   }
         }
     }
 }
