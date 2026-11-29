@@ -320,6 +320,40 @@ class AdminMfaController {
 
     private enum Outcome { ACCEPTED, INVALID, LOCKED, UNAVAILABLE }
 
-    private record TotpSettings(
-        byte[] secret, Long lastStep, int failures, boolean hadLock, boolean locked) {}
+    private static final class TotpSettings {
+        private final byte[] secret;
+        private final Long lastStep;
+        private final int failures;
+        private final boolean hadLock;
+        private final boolean locked;
+
+        private TotpSettings(byte[] secret, Long lastStep, int failures,
+                boolean hadLock, boolean locked) {
+            this.secret = secret.clone();
+            this.lastStep = lastStep;
+            this.failures = failures;
+            this.hadLock = hadLock;
+            this.locked = locked;
+        }
+
+        private byte[] secret() {
+            return secret.clone();
+        }
+
+        private Long lastStep() {
+            return lastStep;
+        }
+
+        private int failures() {
+            return failures;
+        }
+
+        private boolean hadLock() {
+            return hadLock;
+        }
+
+        private boolean locked() {
+            return locked;
+        }
+    }
 }
