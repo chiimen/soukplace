@@ -119,5 +119,66 @@ EOF
                 archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
             }
         }
+
+        stage('Publier l image Docker') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-soukplace-push',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        set -- target/soukplace-*.jar
+                        if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+                            echo "Un seul JAR SoukPlace est attendu dans target/."
+                            exit 1
+                        fi
+
+                        jar_name=${1##*/}
+                        version=${jar_name#soukplace-}
+                        version=${version%.jar}
+                        commit=$(git rev-parse HEAD)
+                        short_commit=$(git rev-parse --short=12 HEAD)
+                        repo="$DOCKERHUB_USER/soukplace"
+                        image="$repo:$version-$short_commit"
+
+                        DOCKER_CONFIG=$(mktemp -d)
+                        export DOCKER_CONFIG
+                        trap 'rm -rf "$DOCKER_CONFIG"' 0
+
+                        printf '%s' "$DOCKERHUB_TOKEN" |
+                            docker login --username "$DOCKERHUB_USER" --password-stdin
+
+                        docker build --label "org.opencontainers.image.revision=$commit" --tag "$image" .
+
+                        if ! docker push "$image" > target/docker-push.log 2>&1; then
+                            cat target/docker-push.log
+                            exit 1
+                        fi
+                        cat target/docker-push.log
+
+                        digest=$(awk '/digest: sha256:/ {
+                            for (i = 1; i < NF; i++) {
+                                if ($i == "digest:") { print $(i + 1) }
+                            }
+                        }' target/docker-push.log | tail -n 1)
+
+                        if ! printf '%s\\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+                            echo "Digest de publication Docker introuvable."
+                            exit 1
+                        fi
+
+                        printf 'Commit: %s\\nTag: %s\\nImage Minikube: %s@%s\\n' \\
+                            "$commit" "$image" "$repo" "$digest" | tee target/image-reference.txt
+                    '''
+                }
+                archiveArtifacts artifacts: 'target/image-reference.txt'
+            }
+        }
     }
 }
