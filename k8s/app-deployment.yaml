@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: soukplace
-          image: imenchi/soukplace@sha256:4ab87b22908d89f9370bc583b1458fccae148f53a07ccf4852cd674a02a2a22f
+          image: imenchi/soukplace@sha256:ff800c844713aa57e9552c9460aaf924d562d715320e4ff706bb74b166925500
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
