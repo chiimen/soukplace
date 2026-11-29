@@ -1,3 +1,9 @@
+Set-Location "$env:USERPROFILE\Desktop\SoukPlace\soukplace"
+if ((git branch --show-current) -ne 'feature/ci-jenkins') {
+    throw "Place-toi sur feature/ci-jenkins avant de modifier Jenkinsfile."
+}
+
+@'
 pipeline {
     agent any
 
@@ -38,10 +44,42 @@ pipeline {
             }
         }
 
+        stage('SonarQube et Quality Gate') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'sonarqube-soukplace-token', variable: 'SONAR_TOKEN')
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        if [ ! -s target/site/jacoco/jacoco.xml ]; then
+                            echo "Rapport JaCoCo XML introuvable."
+                            exit 1
+                        fi
+
+                        mvn -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:3.11.0.3922:sonar \\
+                            -Dsonar.host.url=http://127.0.0.1:9000 \\
+                            -Dsonar.projectKey=soukplace \\
+                            -Dsonar.login="$SONAR_TOKEN" \\
+                            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \\
+                            -Dsonar.qualitygate.wait=true \\
+                            -Dsonar.qualitygate.timeout=180
+                    '''
+                }
+            }
+        }
+
         stage('Archiver le JAR') {
             steps {
                 archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
             }
+        }
+    }
+}
+'@ | Set-Content -Encoding Ascii -LiteralPath .\Jenkinsfile
+
+git diff -- Jenkinsfile   }
         }
     }
 }
