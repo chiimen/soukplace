@@ -31,7 +31,7 @@ pipeline {
                           allowEmptyResults: true
 
                     archiveArtifacts(
-                        artifacts: 'target/surefire-reports/TEST-*.xml,target/failsafe-reports/TEST-*.xml',
+                        artifacts: 'target/surefire-reports/TEST-*.xml,target/failsafe-reports/TEST-*.xml,target/site/jacoco/**',
                         allowEmptyArchive: true
                     )
                 }
