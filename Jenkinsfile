@@ -26,6 +26,14 @@ pipeline {
                 always {
                     junit testResults: 'target/surefire-reports/TEST-*.xml',
                           allowEmptyResults: true
+
+                    junit testResults: 'target/failsafe-reports/TEST-*.xml',
+                          allowEmptyResults: true
+
+                    archiveArtifacts(
+                        artifacts: 'target/surefire-reports/TEST-*.xml,target/failsafe-reports/TEST-*.xml',
+                        allowEmptyArchive: true
+                    )
                 }
             }
         }
