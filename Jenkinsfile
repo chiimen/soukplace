@@ -12,13 +12,13 @@ pipeline {
     }
 
     stages {
-        stage('Build et tests') {
+        stage('Tests unitaires') {
             steps {
                 script {
                     if (isUnix()) {
-                        sh 'mvn -B -ntp clean verify'
+                        sh 'mvn -B -ntp clean test'
                     } else {
-                        bat 'mvn -B -ntp clean verify'
+                        bat 'mvn -B -ntp clean test'
                     }
                 }
             }
@@ -26,14 +26,28 @@ pipeline {
                 always {
                     junit testResults: 'target/surefire-reports/TEST-*.xml',
                           allowEmptyResults: true
+                    archiveArtifacts artifacts: 'target/surefire-reports/TEST-*.xml',
+                                     allowEmptyArchive: true
+                }
+            }
+        }
 
+        stage('Tests d integration PostgreSQL') {
+            steps {
+                script {
+                    if (isUnix()) {
+                        sh 'mvn -B -ntp verify -DskipUnitTests=true'
+                    } else {
+                        bat 'mvn -B -ntp verify -DskipUnitTests=true'
+                    }
+                }
+            }
+            post {
+                always {
                     junit testResults: 'target/failsafe-reports/TEST-*.xml',
                           allowEmptyResults: true
-
-                    archiveArtifacts(
-                        artifacts: 'target/surefire-reports/TEST-*.xml,target/failsafe-reports/TEST-*.xml,target/site/jacoco/**',
-                        allowEmptyArchive: true
-                    )
+                    archiveArtifacts artifacts: 'target/failsafe-reports/TEST-*.xml,target/site/jacoco/**',
+                                     allowEmptyArchive: true
                 }
             }
         }
