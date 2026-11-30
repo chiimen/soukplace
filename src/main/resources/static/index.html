@@ -5,15 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SoukPlace — Marché artisanal</title>
     <link rel="stylesheet" href="style.css">
-    <script defer src="market.js?v=starter-check"></script>
+    <script defer src="market.js?v=plan-public-2"></script>
 </head>
 <body>
     <header>
-        <nav aria-label="Navigation principale">
-            <a class="brand" href="./">
-                <span aria-hidden="true">✳</span> SoukPlace
+        <nav class="market-nav" aria-label="Navigation principale">
+            <a class="brand" href="/">
+                <img class="brand-logo" src="/logo-soukplace.png" alt="SoukPlace — Accueil">
             </a>
-            <a href="#plan">Plan du marché</a>
+
+            <div class="market-nav-links">
+                <a class="market-nav-plan" href="#plan">Plan du marché</a>
+                <a class="market-nav-login" href="/login">Connexion</a>
+            </div>
         </nav>
     </header>
 
@@ -22,7 +26,7 @@
             <div>
                 <p class="eyebrow">Marché artisanal</p>
                 <h1 id="market-title">Au cœur<br>du savoir-faire.</h1>
-                <p>Découvrez l’édition du marché et explorez les emplacements réservés aux artisans.</p>
+                <p>Repérez les artisans et leurs emplacements avant votre visite.</p>
                 <a class="button" href="#plan">
                     Explorer les stands <span aria-hidden="true">↘</span>
                 </a>
@@ -41,8 +45,7 @@
         </section>
 
         <section id="plan" aria-labelledby="plan-title">
-            <p class="eyebrow">Emplacements</p>
-            <h2 id="plan-title">Plan du marché</h2>
+            <h2 id="plan-title">Plan des stands</h2>
 
             <div class="controls">
                 <label for="area">
@@ -64,6 +67,13 @@
 
             <p id="summary" role="status"></p>
             <div id="stands" class="stands"></div>
+        </section>
+
+        <section aria-labelledby="exhibitor-title">
+            <h2 id="exhibitor-title">Vous êtes artisan ?</h2>
+            <p>Déposez votre candidature depuis l’espace exposant.
+                L’équipe du marché examine les demandes et confirme les attributions.</p>
+            <a class="button" href="/login">Demander un stand</a>
         </section>
     </main>
 

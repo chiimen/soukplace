@@ -33,13 +33,17 @@ class PasswordResetController {
     private final PasswordEncoder passwords;
     private final JavaMailSender mail;
     private final String publicBaseUrl;
+    private final String mailFrom;
 
     PasswordResetController(JdbcTemplate database, PasswordEncoder passwords,
-            JavaMailSender mail, @Value("${SOUKPLACE_PUBLIC_BASE_URL}") String publicBaseUrl) {
+            JavaMailSender mail,
+            @Value("${SOUKPLACE_PUBLIC_BASE_URL}") String publicBaseUrl,
+            @Value("${SOUKPLACE_MAIL_FROM:soukplace@example.test}") String mailFrom) {
         this.database = database;
         this.passwords = passwords;
         this.mail = mail;
         this.publicBaseUrl = publicBaseUrl;
+        this.mailFrom = mailFrom;
     }
 
     @GetMapping(value = "/mot-de-passe-oublie", produces = HTML)
@@ -77,7 +81,7 @@ class PasswordResetController {
                 """, hash(token), accounts.get(0));
 
             SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom("soukplace@example.test");
+            message.setFrom(mailFrom);
             message.setTo(normalized);
             message.setSubject("SoukPlace - Reinitialisation du mot de passe");
             message.setText("Pour changer votre mot de passe, ouvrez ce lien valable 30 minutes :\n\n"

@@ -1,6 +1,7 @@
 package tn.soukplace;
 
-import org.springframework.http.HttpStatus;
+import jakarta.servlet.http.HttpSession;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
@@ -13,10 +14,11 @@ import org.springframework.web.util.HtmlUtils;
 @Controller
 class RegistrationPageController {
     private static final String HTML = "text/html;charset=UTF-8";
-    private final RegistrationController registration;
 
-    RegistrationPageController(RegistrationController registration) {
-        this.registration = registration;
+    private final ExhibitorEnrollmentController enrollment;
+
+    RegistrationPageController(ExhibitorEnrollmentController enrollment) {
+        this.enrollment = enrollment;
     }
 
     @GetMapping(value = "/inscription", produces = HTML)
@@ -28,27 +30,21 @@ class RegistrationPageController {
     ResponseEntity<String> submit(
             @RequestParam("email") String email,
             @RequestParam("password") String password,
-            CsrfToken csrf) {
+            CsrfToken csrf,
+            HttpSession session) {
         try {
-            registration.register(
-                new RegistrationController.RegistrationRequest(email, password));
+            return enrollment.start(email, password, session);
         } catch (ResponseStatusException error) {
             if (error.getStatusCode().value() != 400) {
                 throw error;
             }
+
             return ResponseEntity.badRequest().body(page(formContent(csrf, """
                 <p role="alert">V&eacute;rifiez votre adresse e-mail et choisissez
-                un mot de passe d&rsquo;au moins 12 caract&egrave;res.
-                Pour ce test, utilisez entre 12 et 72 caract&egrave;res ASCII.</p>
+                un mot de passe d&rsquo;au moins 12 caract&egrave;res et
+                d&rsquo;au plus 72 octets.</p>
                 """)));
         }
-
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(page("""
-            <h2>V&eacute;rifiez votre bo&icirc;te e-mail</h2>
-            <p>Si cette adresse peut &ecirc;tre inscrite, vous recevrez
-               un lien d&rsquo;activation valable 30 minutes.</p>
-            <a class="button" href="/login">Aller &agrave; la connexion</a>
-            """));
     }
 
     private static String formContent(CsrfToken csrf, String feedback) {
@@ -67,8 +63,11 @@ class RegistrationPageController {
                        autocomplete="new-password" minlength="12"
                        aria-describedby="password-help" required>
 
-                <button class="button" type="submit">Cr&eacute;er mon compte</button>
+                <button class="button" type="submit">Continuer</button>
             </form>
+            <p>&Agrave; l&rsquo;&eacute;tape suivante, utilisez une application
+               d&rsquo;authentification pour scanner le QR code et confirmer
+               votre inscription.</p>
             <p>D&eacute;j&agrave; un compte ? <a href="/login">Se connecter</a></p>
             """.formatted(feedback, HtmlUtils.htmlEscape(csrf.getParameterName()),
                 HtmlUtils.htmlEscape(csrf.getToken()));
@@ -94,7 +93,7 @@ class RegistrationPageController {
                     }
                     .signup-heading { background: #263e32; color: #f9f6ee; }
                     .signup-heading, .signup-content { padding: 1.5rem 2rem; }
-                    .signup-heading h1, .signup-content h2 { font-size: 2rem; }
+                    .signup-heading h1 { font-size: 2rem; }
                     .signup-form { display: grid; gap: .65rem; }
                     .signup-form label { font-weight: 700; }
                     .signup-form input:not([type="hidden"]) {

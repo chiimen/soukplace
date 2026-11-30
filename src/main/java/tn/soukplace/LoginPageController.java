@@ -31,17 +31,18 @@ class LoginPageController {
                 <link rel="stylesheet" href="/style.css">
                 <style>
                     .login-shell {
+                        --login-padding: clamp(1rem, 5vw, 2rem);
                         max-width: 460px;
                         margin: 3rem auto;
-                        background: #fffdf7;
-                        border: 1px solid #ddd6c8;
+                        background: var(--surface);
+                        border: 1px solid var(--border);
                         border-radius: 1rem;
                         overflow: hidden;
                     }
                     .login-heading {
-                        background: #263e32;
-                        color: #f9f6ee;
-                        padding: 1.5rem 2rem;
+                        background: var(--green);
+                        color: var(--paper);
+                        padding: 1.5rem var(--login-padding);
                     }
                     .login-heading h1 {
                         font-size: clamp(2rem, 7vw, 3rem);
@@ -49,7 +50,7 @@ class LoginPageController {
                     .login-form {
                         display: grid;
                         gap: .75rem;
-                        padding: 1.5rem 2rem;
+                        padding: 1.5rem var(--login-padding) .75rem;
                     }
                     .login-form label {
                         font-weight: 700;
@@ -77,12 +78,43 @@ class LoginPageController {
                     }
                     .login-links {
                         display: grid;
-                        gap: .6rem;
-                        padding: 0 2rem 1.5rem;
+                        justify-items: center;
+                        gap: 1rem;
+                        padding: 0 var(--login-padding) 1.5rem;
+                        text-align: center;
                     }
-                    .login-links a {
-                        justify-self: start;
+                    .login-recovery {
+                        color: var(--muted);
+                        font-size: .9rem;
+                        padding: .5rem;
+                    }
+                    .login-signup {
+                        display: grid;
+                        justify-items: center;
+                        gap: .5rem;
+                        width: 100%%;
+                        padding-top: 1rem;
+                        border-top: 1px solid var(--border);
+                    }
+                    .login-signup p {
+                        margin: 0;
+                        color: var(--muted);
+                        font-size: .9rem;
+                    }
+                    .login-signup-link {
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        min-height: 44px;
+                        padding: .55rem 1rem;
+                        border: 1px solid var(--green);
+                        border-radius: .6rem;
+                        color: var(--green);
                         font-weight: 700;
+                        text-decoration: none;
+                    }
+                    .login-signup-link:hover {
+                        background: var(--mint);
                     }
                 </style>
             </head>
@@ -96,7 +128,6 @@ class LoginPageController {
                 <main>
                     <section class="login-shell" aria-labelledby="login-title">
                         <div class="login-heading">
-                            <p class="eyebrow">Espace exposant</p>
                             <h1 id="login-title">Connexion</h1>
                         </div>
 
@@ -116,8 +147,16 @@ class LoginPageController {
                         </form>
 
                         <div class="login-links">
-                            <a href="/mot-de-passe-oublie">Mot de passe oubli&eacute; ?</a>
-                            <a href="/inscription">Cr&eacute;er un compte exposant</a>
+                            <a class="login-recovery" href="/mot-de-passe-oublie">
+                                Mot de passe oubli&eacute; ?
+                            </a>
+
+                            <div class="login-signup">
+                                <p>Vous souhaitez exposer au march&eacute; ?</p>
+                                <a class="login-signup-link" href="/inscription">
+                                    Cr&eacute;er un compte exposant
+                                </a>
+                            </div>
                         </div>
                     </section>
                 </main>

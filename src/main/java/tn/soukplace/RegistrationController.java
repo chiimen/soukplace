@@ -37,16 +37,19 @@ class RegistrationController {
     private final JdbcTemplate database;
     private final JavaMailSender mail;
     private final String publicBaseUrl;
+    private final String mailFrom;
     private final PasswordEncoder passwords;
 
     RegistrationController(
             JdbcTemplate database,
             JavaMailSender mail,
             @Value("${SOUKPLACE_PUBLIC_BASE_URL}") String publicBaseUrl,
+            @Value("${SOUKPLACE_MAIL_FROM:soukplace@example.test}") String mailFrom,
             PasswordEncoder passwords) {
         this.database = database;
         this.mail = mail;
         this.publicBaseUrl = publicBaseUrl;
+        this.mailFrom = mailFrom;
         this.passwords = passwords;
     }
 
@@ -92,7 +95,7 @@ class RegistrationController {
                 """, hash(token), accountId);
 
             SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom("soukplace@example.test");
+            message.setFrom(mailFrom);
             message.setTo(email);
             message.setSubject("SoukPlace - Activation du compte");
             message.setText(

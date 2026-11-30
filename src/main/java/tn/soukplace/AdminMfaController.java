@@ -113,14 +113,33 @@ class AdminMfaController {
 
     @GetMapping(value = "/admin", produces = HTML)
     ResponseEntity<String> admin(CsrfToken csrf) {
-        return page(HttpStatus.OK, "Administration", """
-            <p>Connexion administrateur confirm&eacute;e par le code de s&eacute;curit&eacute;.</p>
-            <p><a class="button" href="/admin/candidatures">G&eacute;rer les candidatures</a></p>
-            <p><a class="button" href="/admin/calendrier">Modifier le calendrier</a></p>
-            <form method="post" action="/logout">
-                %s
-                <button class="button" type="submit">Se d&eacute;connecter</button>
-            </form>
+        return page(HttpStatus.OK, "Tableau de bord", """
+            <div class="admin-dashboard">
+                <p>Gérez les demandes de stand et les dates du marché.</p>
+
+                <div class="admin-dashboard-grid">
+                    <article class="admin-dashboard-card">
+                        <h2>Candidatures</h2>
+                        <p>Consultez les demandes des exposants, attribuez les stands
+                           et suivez les décisions.</p>
+                        <a class="button" href="/admin/candidatures">Gérer les candidatures</a>
+                    </article>
+
+                    <article class="admin-dashboard-card">
+                        <h2>Calendrier</h2>
+                        <p>Modifiez les dates du marché et la date limite de candidature.</p>
+                        <a class="button" href="/admin/calendrier">Modifier le calendrier</a>
+                    </article>
+                </div>
+
+                <div class="admin-dashboard-actions">
+                    <a href="/#plan">Voir le plan public</a>
+                    <form method="post" action="/logout">
+                        %s
+                        <button class="button" type="submit">Se déconnecter</button>
+                    </form>
+                </div>
+            </div>
             """.formatted(csrfField(csrf)));
     }
 
@@ -192,7 +211,7 @@ class AdminMfaController {
         return Outcome.ACCEPTED;
     }
 
-    private static long matchingStep(byte[] secret, String code, long step, Long lastStep) {
+    static long matchingStep(byte[] secret, String code, long step, Long lastStep) {
         if (!code.matches("[0-9]{6}")) {
             return -1;
         }
@@ -220,7 +239,11 @@ class AdminMfaController {
         }
     }
 
-    private byte[] encrypt(byte[] secret) {
+    boolean mfaConfigured() {
+        return encryptionKey.length == 32;
+    }
+
+    byte[] encrypt(byte[] secret) {
         byte[] nonce = new byte[12];
         RANDOM.nextBytes(nonce);
         byte[] encrypted = crypt(Cipher.ENCRYPT_MODE, nonce, secret);
@@ -228,7 +251,7 @@ class AdminMfaController {
             .put(nonce).put(encrypted).array();
     }
 
-    private byte[] decrypt(byte[] stored) {
+    byte[] decrypt(byte[] stored) {
         return crypt(Cipher.DECRYPT_MODE, Arrays.copyOfRange(stored, 0, 12),
             Arrays.copyOfRange(stored, 12, stored.length));
     }

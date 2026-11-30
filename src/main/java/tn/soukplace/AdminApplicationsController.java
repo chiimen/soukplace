@@ -32,7 +32,7 @@ class AdminApplicationsController {
             CsrfToken csrf) {
         List<Application> applications = database.query("""
             SELECT id, artisan_name, activity, minimum_area, electricity_required,
-                   assigned_stand_code
+                   requested_stand_code, assigned_stand_code, rejected_at IS NOT NULL AS rejected
             FROM stand_application
             WHERE edition_id = 1
             ORDER BY created_at DESC, id
@@ -42,7 +42,9 @@ class AdminApplicationsController {
                 row.getString("activity"),
                 row.getInt("minimum_area"),
                 row.getBoolean("electricity_required"),
-                row.getString("assigned_stand_code")));
+                row.getString("requested_stand_code"),
+                row.getString("assigned_stand_code"),
+                row.getBoolean("rejected")));
 
         Application selected = applications.stream()
             .filter(item -> item.id().equals(application))
@@ -78,6 +80,8 @@ class AdminApplicationsController {
         StringBuilder tiles = new StringBuilder();
         for (Stand stand : stands) {
             boolean compatible = selected != null && selected.assignedStand() == null
+                && !selected.rejected()
+                && (selected.requestedStand() == null || stand.code().equals(selected.requestedStand()))
                 && stand.occupant() == null && stand.area() >= selected.minimumArea()
                 && (!selected.electricityRequired() || stand.electricity());
 
@@ -89,9 +93,10 @@ class AdminApplicationsController {
                     %s
                     <input type="hidden" name="application" value="%s">
                     <input type="hidden" name="stand" value="%s">
-                    <button class="button" type="submit">Attribuer %s</button>
+                    <button class="button" type="submit">%s %s</button>
                 </form>
                 """.formatted(csrfField, selected.id(), escape(stand.code()),
+                    selected.requestedStand() == null ? "Attribuer" : "Approuver",
                     escape(stand.code())) : "";
 
             tiles.append("""
@@ -112,6 +117,24 @@ class AdminApplicationsController {
                 selected.minimumArea(),
                 selected.electricityRequired() ? "Prise n&eacute;cessaire" : "Prise facultative");
 
+        if (selected != null && selected.requestedStand() != null) {
+            criteria += "<p>Stand demand&eacute; <strong>" + escape(selected.requestedStand())
+                + "</strong></p>";
+        }
+
+        String rejection = "";
+        if (selected != null && selected.rejected()) {
+            rejection = "<p>Candidature refus&eacute;e.</p>";
+        } else if (selected != null && selected.assignedStand() == null) {
+            rejection = """
+                <form method="post" action="/admin/candidatures/refuser">
+                    %s
+                    <input type="hidden" name="application" value="%s">
+                    <button class="button" type="submit">Refuser la candidature</button>
+                </form>
+                """.formatted(csrfField, selected.id());
+        }
+
         String release = selected != null && selected.assignedStand() != null ? """
             <form method="post" action="/admin/candidatures/liberer">
                 %s
@@ -124,12 +147,13 @@ class AdminApplicationsController {
 
         String feedback = switch (result == null ? "" : result) {
             case "assigned" -> "<p role=\"status\">Stand attribu&eacute;.</p>";
+            case "rejected" -> "<p role=\"status\">Candidature refus&eacute;e.</p>";
             case "released" -> "<p role=\"status\">Stand lib&eacute;r&eacute;.</p>";
             case "unavailable" -> """
                 <p role="alert">Attribution impossible. Le stand est occup&eacute;
                 ou ne correspond plus &agrave; la demande.</p>
                 """;
-            case "changed" -> "<p role=\"alert\">L&rsquo;attribution a d&eacute;j&agrave; chang&eacute;.</p>";
+            case "changed" -> "<p role=\"alert\">La candidature a d&eacute;j&agrave; chang&eacute;.</p>";
             default -> "";
         };
 
@@ -176,6 +200,7 @@ class AdminApplicationsController {
                         </form>
                         %s
                         %s
+                        %s
                     </section>
                     <h2>Plan du march&eacute;</h2>
                     <div class="stand-grid">%s</div>
@@ -183,7 +208,7 @@ class AdminApplicationsController {
                 <footer>SoukPlace &middot; March&eacute; artisanal</footer>
             </body>
             </html>
-            """.formatted(feedback, options, criteria, release, tiles));
+            """.formatted(feedback, options, criteria, release, rejection, tiles));
     }
 
     @PostMapping(PAGE + "/attribuer")
@@ -196,8 +221,9 @@ class AdminApplicationsController {
                 SET assigned_stand_code = s.code
                 FROM stand s
                 WHERE a.id = ? AND a.edition_id = 1
-                  AND a.assigned_stand_code IS NULL
+                  AND a.assigned_stand_code IS NULL AND a.rejected_at IS NULL
                   AND s.edition_id = a.edition_id AND s.code = ?
+                  AND (a.requested_stand_code IS NULL OR a.requested_stand_code = s.code)
                   AND s.area >= a.minimum_area
                   AND (NOT a.electricity_required OR s.electricity)
                 """, application, stand);
@@ -205,6 +231,17 @@ class AdminApplicationsController {
         } catch (DuplicateKeyException error) {
             return redirect(application, "unavailable");
         }
+    }
+
+    @PostMapping(PAGE + "/refuser")
+    ResponseEntity<Void> reject(@RequestParam("application") UUID application) {
+        int changed = database.update("""
+            UPDATE stand_application
+            SET rejected_at = now()
+            WHERE id = ? AND edition_id = 1
+              AND assigned_stand_code IS NULL AND rejected_at IS NULL
+            """, application);
+        return redirect(application, changed == 1 ? "rejected" : "changed");
     }
 
     @PostMapping(PAGE + "/liberer")
@@ -230,7 +267,7 @@ class AdminApplicationsController {
     }
 
     private record Application(UUID id, String artisan, String activity, int minimumArea,
-            boolean electricityRequired, String assignedStand) {}
+            boolean electricityRequired, String requestedStand, String assignedStand, boolean rejected) {}
 
     private record Stand(String code, int area, boolean electricity, UUID occupant) {}
 }
