@@ -26,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -489,6 +490,78 @@ class SoukPlacePostgresIT {
                 ends_on = (statement_timestamp() AT TIME ZONE 'Africa/Tunis')::date + 2
             WHERE id = 1
             """);
+    }
+
+    @Test
+    @Transactional
+    void approvesAndReleasesTheRequestedStand() {
+        UUID application = createApplication(createApplicant());
+        database.update("""
+            UPDATE stand_application SET requested_stand_code = 'B1' WHERE id = ?
+            """, application);
+        var controller = new AdminApplicationsController(database);
+        var csrf = new DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "fixture-token");
+
+        String pending = controller.dashboard(application, null, csrf).getBody();
+        assertNotNull(pending);
+        assertTrue(pending.contains("Approuver B1"));
+        assertTrue(pending.contains("/admin/candidatures/refuser"));
+
+        assertAdminDecision(controller.assign(application, "A2"), application, "unavailable");
+        assertAdminDecision(controller.assign(application, "B1"), application, "assigned");
+        assertEquals("B1", assignedStand(application));
+
+        String assigned = controller.dashboard(application, "assigned", csrf).getBody();
+        assertNotNull(assigned);
+        assertTrue(assigned.contains("/admin/candidatures/liberer"));
+        assertAdminDecision(controller.reject(application), application, "changed");
+        assertAdminDecision(controller.release(application, "A2"), application, "changed");
+        assertAdminDecision(controller.release(application, "B1"), application, "released");
+        assertNull(assignedStand(application));
+    }
+
+    @Test
+    @Transactional
+    void rejectsAnApplicationAndPreventsLaterAssignment() {
+        UUID application = createApplication(createApplicant());
+        var controller = new AdminApplicationsController(database);
+        var csrf = new DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "fixture-token");
+
+        assertAdminDecision(controller.reject(application), application, "rejected");
+        assertEquals(Boolean.TRUE, database.queryForObject("""
+            SELECT rejected_at IS NOT NULL FROM stand_application WHERE id = ?
+            """, Boolean.class, application));
+
+        String rejected = controller.dashboard(application, "rejected", csrf).getBody();
+        assertNotNull(rejected);
+        assertTrue(rejected.contains("Candidature refus&eacute;e."));
+        assertAdminDecision(controller.reject(application), application, "changed");
+        assertAdminDecision(controller.assign(application, "B1"), application, "unavailable");
+        assertNull(assignedStand(application));
+    }
+
+    @Test
+    @Transactional
+    void reportsAnOccupiedStandAsUnavailable() {
+        UUID first = createApplication(createApplicant());
+        UUID second = createApplication(createApplicant());
+        var controller = new AdminApplicationsController(database);
+
+        assertAdminDecision(controller.assign(first, "B1"), first, "assigned");
+        assertAdminDecision(controller.assign(second, "B1"), second, "unavailable");
+    }
+
+    private String assignedStand(UUID application) {
+        return database.queryForObject("""
+            SELECT assigned_stand_code FROM stand_application WHERE id = ?
+            """, String.class, application);
+    }
+
+    private static void assertAdminDecision(ResponseEntity<Void> response,
+            UUID application, String result) {
+        assertEquals(303, response.getStatusCode().value());
+        assertEquals("/admin/candidatures?application=" + application + "&result=" + result,
+            response.getHeaders().getFirst("Location"));
     }
 
     private UUID createApplicant() {
