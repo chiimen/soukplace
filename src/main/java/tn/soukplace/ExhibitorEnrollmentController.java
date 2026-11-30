@@ -35,7 +35,6 @@ class ExhibitorEnrollmentController {
     private static final String PATH = "/inscription/authentificateur";
     private static final String HTML = "text/html;charset=UTF-8";
     private static final String SESSION_KEY = ExhibitorEnrollmentController.class.getName();
-    private static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
     private static final Pattern CODE = Pattern.compile("[0-9]{6}");
     private static final String BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -50,7 +49,7 @@ class ExhibitorEnrollmentController {
 
     ResponseEntity<String> start(String email, String password, HttpSession session) {
         String normalized = email.strip().toLowerCase(Locale.ROOT);
-        if (normalized.length() > 254 || !EMAIL.matcher(normalized).matches()
+        if (!isValidEmail(normalized)
                 || password.codePointCount(0, password.length()) < 12
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -114,6 +113,24 @@ class ExhibitorEnrollmentController {
             }
             return redirect("/login");
         }
+    }
+
+    static boolean isValidEmail(String email) {
+        if (email.length() > 254) {
+            return false;
+        }
+
+        int separator = email.indexOf('@');
+        if (separator < 1 || separator != email.lastIndexOf('@')) {
+            return false;
+        }
+
+        int domainDot = email.indexOf('.', separator + 2);
+        if (domainDot < 0 || domainDot == email.length() - 1) {
+            return false;
+        }
+
+        return email.chars().noneMatch(character -> " \t\n\013\f\r".indexOf(character) >= 0);
     }
 
     private static Enrollment pending(HttpSession session) {

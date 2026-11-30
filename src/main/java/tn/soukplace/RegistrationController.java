@@ -29,8 +29,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class RegistrationController {
-    private static final Pattern EMAIL =
-        Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -68,7 +66,7 @@ class RegistrationController {
             ? ""
             : request.email().strip().toLowerCase(Locale.ROOT);
 
-        if (email.length() > 254 || !EMAIL.matcher(email).matches()) {
+        if (!ExhibitorEnrollmentController.isValidEmail(email)) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Adresse e-mail invalide.");
         }

@@ -37,6 +37,7 @@ class ExhibitorMfaController {
     private static final String PENDING = ExhibitorMfaController.class.getName();
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    private final Object enrollmentLock = new Object();
     private final JdbcTemplate database;
     private final TransactionTemplate transactions;
     private final AdminMfaController totp;
@@ -131,14 +132,14 @@ class ExhibitorMfaController {
         }
 
         Settings settings = rows.get(0);
-        if (settings.locked()) {
+        if (settings.locked) {
             return Outcome.LOCKED;
         }
 
         long matched = AdminMfaController.matchingStep(
-            totp.decrypt(settings.secret()), code, step, settings.lastStep());
+            totp.decrypt(settings.secret), code, step, settings.lastStep);
         if (matched < 0) {
-            int failures = settings.hadLock() ? 1 : settings.failures() + 1;
+            int failures = settings.hadLock ? 1 : settings.failures + 1;
             database.update("""
                 UPDATE exhibitor_totp
                 SET failed_attempts = ?,
@@ -171,26 +172,18 @@ class ExhibitorMfaController {
 
         String setup = "";
         if (!enrolled) {
-            synchronized (session) {
-                Pending pending = pending(session, email);
-                if (pending == null || !Instant.now().isBefore(pending.expires)) {
-                    byte[] secret = new byte[20];
-                    RANDOM.nextBytes(secret);
-                    pending = new Pending(email, secret, Instant.now().plusSeconds(600));
-                    session.setAttribute(PENDING, pending);
-                }
-                String secret = ExhibitorEnrollmentController.base32(pending.secret);
-                String label = UriUtils.encodePathSegment("SoukPlace:" + email, StandardCharsets.UTF_8);
-                String uri = "otpauth://totp/" + label + "?secret=" + secret
-                    + "&issuer=SoukPlace&algorithm=SHA1&digits=6&period=30";
-                String image = Base64.getEncoder().encodeToString(TotpQrCode.png(uri));
-                setup = """
-                    <p>Scannez le QR code dans votre application d’authentification.</p>
-                    <img src="data:image/png;base64,%s" width="256" height="256"
-                         alt="QR code SoukPlace">
-                    <details><summary>Saisir la clé manuellement</summary><code>%s</code></details>
-                    """.formatted(image, secret);
-            }
+            Pending pending = getOrCreateEnrollment(session, email);
+            String secret = ExhibitorEnrollmentController.base32(pending.secret);
+            String label = UriUtils.encodePathSegment("SoukPlace:" + email, StandardCharsets.UTF_8);
+            String uri = "otpauth://totp/" + label + "?secret=" + secret
+                + "&issuer=SoukPlace&algorithm=SHA1&digits=6&period=30";
+            String image = Base64.getEncoder().encodeToString(TotpQrCode.png(uri));
+            setup = """
+                <p>Scannez le QR code dans votre application d’authentification.</p>
+                <img src="data:image/png;base64,%s" width="256" height="256"
+                     alt="QR code SoukPlace">
+                <details><summary>Saisir la clé manuellement</summary><code>%s</code></details>
+                """.formatted(image, secret);
         }
 
         String feedback = message.isEmpty() ? "" :
@@ -214,6 +207,20 @@ class ExhibitorMfaController {
             "<p role=\"alert\">La configuration de l’authentificateur est indisponible.</p>");
     }
 
+    private Pending getOrCreateEnrollment(HttpSession session, String email) {
+        synchronized (enrollmentLock) {
+            Pending enrollment = pending(session, email);
+            Instant now = Instant.now();
+            if (enrollment == null || !now.isBefore(enrollment.expires)) {
+                byte[] secret = new byte[20];
+                RANDOM.nextBytes(secret);
+                enrollment = new Pending(email, secret, now.plusSeconds(600));
+                session.setAttribute(PENDING, enrollment);
+            }
+            return enrollment;
+        }
+    }
+
     private static Pending pending(HttpSession session, String email) {
         Object value = session.getAttribute(PENDING);
         return value instanceof Pending pending && pending.email.equals(email) ? pending : null;
@@ -221,8 +228,21 @@ class ExhibitorMfaController {
 
     private enum Outcome { ACCEPTED, INVALID, LOCKED }
 
-    private record Settings(byte[] secret, long lastStep, int failures,
-                            boolean hadLock, boolean locked) {}
+    private static final class Settings {
+        private final byte[] secret;
+        private final long lastStep;
+        private final int failures;
+        private final boolean hadLock;
+        private final boolean locked;
+
+        Settings(byte[] secret, long lastStep, int failures, boolean hadLock, boolean locked) {
+            this.secret = secret;
+            this.lastStep = lastStep;
+            this.failures = failures;
+            this.hadLock = hadLock;
+            this.locked = locked;
+        }
+    }
 
     private static final class Pending {
         private final String email;

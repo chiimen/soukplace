@@ -1,10 +1,20 @@
 package tn.soukplace;
 
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -13,12 +23,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.csrf.DefaultCsrfToken;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -36,6 +48,8 @@ class SoukPlacePostgresIT {
     private static final PostgreSQLContainer<?> POSTGRES =
         new PostgreSQLContainer<>("postgres:17");
     private static final String MFA_TEST_EMAIL = "admin-it@example.test";
+    private static final Pattern CSRF_FIELD =
+        Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
 
     static {
         POSTGRES.start();
@@ -54,6 +68,9 @@ class SoukPlacePostgresIT {
         registry.add("SOUKPLACE_MFA_BOOTSTRAP_SECRET", () -> "A".repeat(32));
     }
 
+    @LocalServerPort
+    private int port;
+
     @Autowired
     private TestRestTemplate http;
 
@@ -62,6 +79,9 @@ class SoukPlacePostgresIT {
 
     @Autowired
     private AdminMfaController adminMfa;
+
+    @Autowired
+    private PasswordEncoder passwords;
 
     @Test
     void publicApiReturnsTheTwelveStandsSeededByFlyway() {
@@ -147,6 +167,112 @@ class SoukPlacePostgresIT {
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    @Test
+    void exhibitorNeedsTotpAndCannotReuseAnAcceptedCode() throws Exception {
+        UUID id = UUID.randomUUID();
+        String email = id + "@example.test";
+        String password = "Fixture-SoukPlace-17";
+
+        database.update("""
+            INSERT INTO user_account (id, email, password_hash, totp_enrolled_at, role)
+            VALUES (?, ?, ?, now(), 'EXPOSANT')
+            """, id, email, passwords.encode(password));
+
+        try {
+            database.update("""
+                INSERT INTO exhibitor_totp
+                    (user_id, encrypted_secret, verified_at, last_used_step)
+                VALUES (?, ?, now(), 0)
+                """, id, adminMfa.encrypt(new byte[20]));
+
+            HttpClient firstSession = newBrowserSession();
+            String csrf = loginExhibitor(firstSession, email, password);
+            assertEquals(403, get(firstSession, "/exposant").statusCode());
+
+            String code = currentFixtureTotp();
+            var accepted = post(firstSession, "/exposant/mfa",
+                "_csrf=" + encode(csrf) + "&code=" + encode(code));
+
+            assertEquals(303, accepted.statusCode());
+            assertEquals("/exposant", redirectPath(accepted));
+            assertEquals(200, get(firstSession, "/exposant").statusCode());
+
+            HttpClient secondSession = newBrowserSession();
+            String nextCsrf = loginExhibitor(secondSession, email, password);
+            assertEquals(403, get(secondSession, "/exposant").statusCode());
+
+            var replay = post(secondSession, "/exposant/mfa",
+                "_csrf=" + encode(nextCsrf) + "&code=" + encode(code));
+
+            assertEquals(400, replay.statusCode());
+            assertEquals(403, get(secondSession, "/exposant").statusCode());
+        } finally {
+            database.update("DELETE FROM user_account WHERE id = ?", id);
+        }
+    }
+
+    private String loginExhibitor(HttpClient browser, String email, String password)
+            throws Exception {
+        var login = get(browser, "/login");
+        assertEquals(200, login.statusCode());
+
+        var authenticated = post(browser, "/login",
+            "_csrf=" + encode(csrfToken(login.body()))
+                + "&username=" + encode(email)
+                + "&password=" + encode(password));
+
+        assertEquals(302, authenticated.statusCode());
+        assertEquals("/exposant/mfa", redirectPath(authenticated));
+
+        var challenge = get(browser, "/exposant/mfa");
+        assertEquals(200, challenge.statusCode());
+        return csrfToken(challenge.body());
+    }
+
+    private static HttpClient newBrowserSession() {
+        return HttpClient.newBuilder()
+            .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+    }
+
+    private HttpResponse<String> get(HttpClient browser, String path) throws Exception {
+        var request = HttpRequest.newBuilder(localUri(path))
+            .timeout(Duration.ofSeconds(30))
+            .GET()
+            .build();
+        return browser.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(HttpClient browser, String path, String form)
+            throws Exception {
+        var request = HttpRequest.newBuilder(localUri(path))
+            .timeout(Duration.ofSeconds(30))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString(form))
+            .build();
+        return browser.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private URI localUri(String path) {
+        return URI.create("http://127.0.0.1:" + port + path);
+    }
+
+    private static String redirectPath(HttpResponse<?> response) {
+        return URI.create(response.headers().firstValue("Location").orElseThrow()).getPath();
+    }
+
+    private static String csrfToken(String page) {
+        var match = CSRF_FIELD.matcher(page);
+        assertTrue(match.find(), "Le formulaire doit contenir un jeton CSRF.");
+        return match.group(1);
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private UUID createApplicant() {
