@@ -215,6 +215,54 @@ class SoukPlacePostgresIT {
         }
     }
 
+    @Test
+    void firstExhibitorLoginEnrollsAuthenticatorAfterValidCode() throws Exception {
+        UUID id = UUID.randomUUID();
+        String email = id + "@example.test";
+        String password = "Fixture-SoukPlace-17";
+
+        database.update("""
+            INSERT INTO user_account (id, email, password_hash, totp_enrolled_at, role)
+            VALUES (?, ?, ?, now(), 'EXPOSANT')
+            """, id, email, passwords.encode(password));
+
+        try {
+            HttpClient browser = newBrowserSession();
+            String csrf = loginExhibitor(browser, email, password);
+            assertEquals(403, get(browser, "/exposant").statusCode());
+
+            var rejected = post(browser, "/exposant/mfa",
+                "_csrf=" + encode(csrf) + "&code=invalid");
+            assertEquals(400, rejected.statusCode());
+            assertTrue(rejected.body().contains("data:image/png;base64,"));
+            assertEquals(Integer.valueOf(0), database.queryForObject("""
+                SELECT count(*) FROM exhibitor_totp WHERE user_id = ?
+                """, Integer.class, id));
+            assertEquals(403, get(browser, "/exposant").statusCode());
+
+            String code = enrollmentCode(rejected.body());
+            var accepted = post(browser, "/exposant/mfa",
+                "_csrf=" + encode(csrfToken(rejected.body())) + "&code=" + encode(code));
+            assertEquals(303, accepted.statusCode());
+            assertEquals("/exposant", redirectPath(accepted));
+            assertEquals(200, get(browser, "/exposant").statusCode());
+            assertEquals(Boolean.TRUE, database.queryForObject("""
+                SELECT verified_at IS NOT NULL
+                   AND octet_length(encrypted_secret) > 20
+                   AND last_used_step > 0
+                FROM exhibitor_totp WHERE user_id = ?
+                """, Boolean.class, id));
+
+            HttpClient nextSession = newBrowserSession();
+            loginExhibitor(nextSession, email, password);
+            var nextChallenge = get(nextSession, "/exposant/mfa");
+            assertEquals(200, nextChallenge.statusCode());
+            assertTrue(!nextChallenge.body().contains("data:image/png;base64,"));
+        } finally {
+            database.update("DELETE FROM user_account WHERE id = ?", id);
+        }
+    }
+
     private String loginExhibitor(HttpClient browser, String email, String password)
             throws Exception {
         var login = get(browser, "/login");
