@@ -275,6 +275,127 @@ class SoukPlacePostgresIT {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
+    @Test
+    void createsExhibitorOnlyAfterValidEnrollmentCode() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        HttpClient browser = newBrowserSession();
+
+        try {
+            String page = startEnrollment(browser, email);
+            assertEquals(0, accountCount(email));
+
+            var accepted = submitEnrollmentCode(browser, page, enrollmentCode(page));
+            assertEquals(303, accepted.statusCode());
+            assertEquals("/login", redirectPath(accepted));
+            assertEquals(Boolean.TRUE, database.queryForObject("""
+                SELECT role = 'EXPOSANT'
+                   AND totp_enrolled_at IS NOT NULL
+                   AND email_verified_at IS NULL
+                FROM user_account WHERE email = ?
+                """, Boolean.class, email));
+        } finally {
+            database.update("DELETE FROM user_account WHERE email = ?", email);
+        }
+    }
+
+    @Test
+    void endsEnrollmentAfterFiveRejectedCodes() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        HttpClient browser = newBrowserSession();
+
+        try {
+            String page = startEnrollment(browser, email);
+            for (int attempt = 1; attempt <= 4; attempt++) {
+                var rejection = submitEnrollmentCode(browser, page, "invalid");
+                assertEquals(400, rejection.statusCode());
+                page = rejection.body();
+            }
+
+            assertEquals(429, submitEnrollmentCode(browser, page, "invalid").statusCode());
+            var expired = get(browser, "/inscription/authentificateur");
+            assertEquals(303, expired.statusCode());
+            assertEquals("/inscription", redirectPath(expired));
+            assertEquals(0, accountCount(email));
+        } finally {
+            database.update("DELETE FROM user_account WHERE email = ?", email);
+        }
+    }
+
+    @Test
+    void keepsExistingAccountWhenEnrollmentUsesItsAddress() throws Exception {
+        UUID existingId = createApplicant();
+        String email = existingId + "@example.test";
+        HttpClient browser = newBrowserSession();
+
+        try {
+            String page = startEnrollment(browser, email);
+            var duplicate = submitEnrollmentCode(browser, page, enrollmentCode(page));
+
+            assertEquals(409, duplicate.statusCode());
+            assertEquals(1, accountCount(email));
+            assertEquals(existingId, database.queryForObject("""
+                SELECT id FROM user_account WHERE email = ?
+                """, UUID.class, email));
+            assertEquals("fixture-unused", database.queryForObject("""
+                SELECT password_hash FROM user_account WHERE id = ?
+                """, String.class, existingId));
+        } finally {
+            database.update("DELETE FROM user_account WHERE email = ?", email);
+        }
+    }
+
+    private String startEnrollment(HttpClient browser, String email) throws Exception {
+        var form = get(browser, "/inscription");
+        assertEquals(200, form.statusCode());
+
+        var submitted = post(browser, "/inscription",
+            "_csrf=" + encode(csrfToken(form.body()))
+                + "&email=" + encode(email)
+                + "&password=" + encode("Fixture-SoukPlace-17"));
+
+        assertEquals(303, submitted.statusCode());
+        assertEquals("/inscription/authentificateur", redirectPath(submitted));
+
+        var setup = get(browser, "/inscription/authentificateur");
+        assertEquals(200, setup.statusCode());
+        assertTrue(setup.body().contains("data:image/png;base64,"));
+        return setup.body();
+    }
+
+    private HttpResponse<String> submitEnrollmentCode(
+            HttpClient browser, String page, String code) throws Exception {
+        return post(browser, "/inscription/authentificateur",
+            "_csrf=" + encode(csrfToken(page)) + "&code=" + encode(code));
+    }
+
+    private int accountCount(String email) {
+        return database.queryForObject("""
+            SELECT count(*) FROM user_account WHERE email = ?
+            """, Integer.class, email);
+    }
+
+    private static String enrollmentCode(String page) throws Exception {
+        var keyField = Pattern.compile("<code>([A-Z2-7]{32})</code>").matcher(page);
+        assertTrue(keyField.find(), "La page doit contenir la clé de configuration manuelle.");
+
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        byte[] secret = new byte[20];
+        int bits = 0;
+        int buffer = 0;
+        int index = 0;
+
+        for (char character : keyField.group(1).toCharArray()) {
+            buffer = (buffer << 5) | alphabet.indexOf(character);
+            bits += 5;
+            if (bits >= 8) {
+                bits -= 8;
+                secret[index++] = (byte) (buffer >>> bits);
+            }
+        }
+
+        return currentTotp(secret);
+    }
+
     private UUID createApplicant() {
         UUID id = UUID.randomUUID();
         database.update("""
@@ -296,9 +417,13 @@ class SoukPlacePostgresIT {
     }
 
     private static String currentFixtureTotp() throws Exception {
+        return currentTotp(new byte[20]);
+    }
+
+    private static String currentTotp(byte[] secret) throws Exception {
         long step = Instant.now().getEpochSecond() / 30;
         Mac mac = Mac.getInstance("HmacSHA1");
-        mac.init(new SecretKeySpec(new byte[20], "HmacSHA1"));
+        mac.init(new SecretKeySpec(secret, "HmacSHA1"));
         byte[] hash = mac.doFinal(ByteBuffer.allocate(8).putLong(step).array());
         int offset = hash[hash.length - 1] & 0x0f;
         int value = ByteBuffer.wrap(hash, offset, 4).getInt() & 0x7fffffff;
