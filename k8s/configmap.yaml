@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: soukplace-config
+  namespace: soukplace
+data:
+  POSTGRES_DB: "soukplace"
+  POSTGRES_USER: "soukplace"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://db:5432/soukplace"
+  SPRING_DATASOURCE_USERNAME: "soukplace"
+  SPRING_MAIL_HOST: "mailpit"
+  SPRING_MAIL_PORT: "1025"
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_CONNECTIONTIMEOUT: "5000"
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_TIMEOUT: "5000"
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_WRITETIMEOUT: "5000"
+  SOUKPLACE_PUBLIC_BASE_URL: "http://127.0.0.1:8090"
