@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.security.Principal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -394,6 +395,100 @@ class SoukPlacePostgresIT {
         }
 
         return currentTotp(secret);
+    }
+
+    @Test
+    @Transactional
+    void submitsAndDisplaysAnApplicationForQrActivatedExhibitor() {
+        UUID applicant = UUID.randomUUID();
+        database.update("""
+            INSERT INTO user_account (id, email, password_hash, totp_enrolled_at, role)
+            VALUES (?, ?, 'fixture-unused', now(), 'EXPOSANT')
+            """, applicant, applicant + "@example.test");
+        Principal principal = () -> applicant + "@example.test";
+        var csrf = new DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "fixture-token");
+        var controller = new ExhibitorController(database);
+        openApplicationsForTest();
+
+        var empty = controller.dashboard(principal, csrf, null);
+        assertEquals(200, empty.getStatusCode().value());
+        assertNotNull(empty.getBody());
+        assertTrue(empty.getBody().contains("value=\"B1\""));
+
+        var submitted = controller.submit(principal, csrf, " Leila ", " Lampes ",
+            "4", "B1", true);
+
+        assertEquals(303, submitted.getStatusCode().value());
+        assertEquals("/exposant?depot=ok", submitted.getHeaders().getFirst("Location"));
+        var saved = database.queryForMap("""
+            SELECT id, artisan_name, activity, requested_stand_code, assigned_stand_code
+            FROM stand_application WHERE applicant_id = ?
+            """, applicant);
+        assertEquals("Leila", saved.get("artisan_name"));
+        assertEquals("Lampes", saved.get("activity"));
+        assertEquals("B1", saved.get("requested_stand_code"));
+        assertNull(saved.get("assigned_stand_code"));
+
+        var pending = controller.dashboard(principal, csrf, "ok").getBody();
+        assertNotNull(pending);
+        assertTrue(pending.contains("En attente"));
+        assertTrue(pending.contains("approbation"));
+
+        database.update("""
+            UPDATE stand_application SET assigned_stand_code = 'B1' WHERE id = ?
+            """, saved.get("id"));
+        var assigned = controller.dashboard(principal, csrf, null).getBody();
+        assertNotNull(assigned);
+        assertTrue(assigned.contains("Stand B1"));
+
+        database.update("""
+            UPDATE stand_application SET assigned_stand_code = NULL, rejected_at = now()
+            WHERE id = ?
+            """, saved.get("id"));
+        var rejected = controller.dashboard(principal, csrf, null).getBody();
+        assertNotNull(rejected);
+        assertTrue(rejected.contains("badge rejected"));
+    }
+
+    @Test
+    @Transactional
+    void rejectsInvalidAndIncompatibleExhibitorApplications() {
+        UUID applicant = createApplicant();
+        Principal principal = () -> applicant + "@example.test";
+        var csrf = new DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "fixture-token");
+        var controller = new ExhibitorController(database);
+        openApplicationsForTest();
+
+        assertEquals(400, controller.submit(principal, csrf,
+            "Leila", "Lampes", "invalide", "B1", true).getStatusCode().value());
+        assertEquals(400, controller.submit(principal, csrf,
+            "Leila", "Lampes", "4", "b1", true).getStatusCode().value());
+        assertEquals(409, controller.submit(principal, csrf,
+            "Leila", "Lampes", "4", "A1", true).getStatusCode().value());
+
+        database.update("""
+            UPDATE market_edition
+            SET deadline = (statement_timestamp() AT TIME ZONE 'Africa/Tunis')::date - 1
+            WHERE id = 1
+            """);
+        var closed = controller.dashboard(principal, csrf, null).getBody();
+        assertNotNull(closed);
+        assertTrue(closed.contains("candidatures sont closes"));
+        assertEquals(409, controller.submit(principal, csrf,
+            "Leila", "Lampes", "4", "B1", true).getStatusCode().value());
+        assertEquals(Integer.valueOf(0), database.queryForObject("""
+            SELECT count(*) FROM stand_application WHERE applicant_id = ?
+            """, Integer.class, applicant));
+    }
+
+    private void openApplicationsForTest() {
+        database.update("""
+            UPDATE market_edition
+            SET deadline = (statement_timestamp() AT TIME ZONE 'Africa/Tunis')::date,
+                starts_on = (statement_timestamp() AT TIME ZONE 'Africa/Tunis')::date + 1,
+                ends_on = (statement_timestamp() AT TIME ZONE 'Africa/Tunis')::date + 2
+            WHERE id = 1
+            """);
     }
 
     private UUID createApplicant() {

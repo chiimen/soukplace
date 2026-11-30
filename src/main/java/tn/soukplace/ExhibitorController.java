@@ -76,7 +76,7 @@ class ExhibitorController {
               AND s.area >= ?
               AND (NOT ? OR s.electricity)
               AND u.role = 'EXPOSANT'
-              AND u.email_verified_at IS NOT NULL
+              AND (u.email_verified_at IS NOT NULL OR u.totp_enrolled_at IS NOT NULL)
               AND e.deadline >= (statement_timestamp() AT TIME ZONE 'Africa/Tunis')::date
               AND NOT EXISTS (
                   SELECT 1
